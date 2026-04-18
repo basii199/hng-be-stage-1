@@ -1,15 +1,23 @@
 import os
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import requests
 from dotenv import load_dotenv
-from fastapi import FastAPI, status
+from fastapi import FastAPI, Request
+from fastapi import status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from pymongo.mongo_client import MongoClient
 from pymongo.server_api import ServerApi
+from uuid6 import uuid7
+
+
+class ProfileRequest(BaseModel):
+    name: str | None = None
+
 
 load_dotenv()
 
@@ -35,6 +43,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "status": "error",
+            "message": "Invalid request payload",
+            "details": exc.errors(),
+        },
+    )
 
 
 @app.on_event("startup")
@@ -68,7 +88,8 @@ async def heath_check():
 
 
 @app.post("/api/profiles")
-async def create_profile(name: str | None = None):
+async def create_profile(payload: ProfileRequest):
+    name = payload.name
     if name is None:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -154,25 +175,34 @@ async def create_profile(name: str | None = None):
     # Requirement: Genderize returns gender: null or count: 0 → return 502, do not store
     # Agify returns age: null → return 502, do not store
     # Nationalize returns no country data → return 502, do not store
-    
+
     if api_data.get("gender") is None or api_data.get("sample_size", 0) < 1:
         return JSONResponse(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            content={"status": "error", "message": "Genderize returned an invalid response"},
+            content={
+                "status": "error",
+                "message": "Genderize returned an invalid response",
+            },
         )
     if api_data.get("age") is None:
         return JSONResponse(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            content={"status": "error", "message": "Agify returned an invalid response"},
+            content={
+                "status": "error",
+                "message": "Agify returned an invalid response",
+            },
         )
     if api_data.get("country_id") is None:
         return JSONResponse(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            content={"status": "error", "message": "Nationalize returned an invalid response"},
+            content={
+                "status": "error",
+                "message": "Nationalize returned an invalid response",
+            },
         )
 
     data = {
-        "id": f"{uuid.uuid7()}",
+        "id": f"{uuid7()}",
         "name": name,
         **api_data,
         "created_at": datetime.now(timezone.utc).isoformat(),

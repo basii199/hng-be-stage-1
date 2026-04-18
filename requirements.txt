@@ -3,3 +3,5 @@ uvicorn
 requests
 pymongo[srv]
 python-dotenv
+uuid6
+pydantic
